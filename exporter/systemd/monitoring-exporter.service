@@ -1,0 +1,24 @@
+[Unit]
+Description=Monitoring host telemetry exporter
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=monitoring-exporter
+Group=monitoring-exporter
+EnvironmentFile=/etc/monitoring-exporter.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+# Uncomment only when Docker collection is enabled and this host has a docker group.
+# SupplementaryGroups=docker
+WorkingDirectory=/opt/monitoring-project
+ExecStart=/opt/monitoring-project/.venv-exporter/bin/uvicorn exporter.agent:app --host 0.0.0.0 --port 9100
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

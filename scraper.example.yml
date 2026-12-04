@@ -1,0 +1,22 @@
+# Add one entry per Exporter, including entries from different projects.
+# Each source must expose GET /api/v1/telemetry and return the TelemetryPayload
+# accepted by POST /api/v1/ingest. Registration tokens are issued by the
+# Monitoring UI and stored hashed by the backend.
+# Keep real URLs and tokens in a private config file, not in Git.
+backend_url: http://localhost:8000
+targets: []
+# Example:
+# targets:
+#   - project: production
+#     name: api-node-1
+#     url: https://api-node-1.internal
+#     scrape_token: ${API_NODE_1_SCRAPE_TOKEN}
+#     ingest_token: ${API_NODE_1_INGEST_TOKEN}
+#     interval_seconds: 15
+#     timeout_seconds: 5
+#   - project: staging
+#     name: worker-1
+#     url: https://worker-1.internal/api/v1/telemetry
+#     ingest_token: ${WORKER_1_INGEST_TOKEN}
+#     interval_seconds: 30
+#     timeout_seconds: 8

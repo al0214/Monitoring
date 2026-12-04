@@ -1,0 +1,22 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.db
+
+# Node / frontend build
+node_modules/
+frontend/dist/
+frontend/coverage/
+frontend/tsconfig.tsbuildinfo
+
+# Local configuration
+.env
+.env.*
+!.env.example
+scraper.yml
+scraper.env
+
+# OS
+.DS_Store

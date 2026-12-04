@@ -1,0 +1,62 @@
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-monitoring}
+      POSTGRES_USER: ${POSTGRES_USER:-monitoring}
+      # A local-only default keeps first startup simple. Set POSTGRES_PASSWORD
+      # in .env for production deployments.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-only-change-me}
+    volumes:
+      - monitoring-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [monitoring]
+
+  api:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-monitoring}:${POSTGRES_PASSWORD:-local-only-change-me}@db:5432/${POSTGRES_DB:-monitoring}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      ACTION_SIGNING_SECRET: ${ACTION_SIGNING_SECRET:-}
+    ports:
+      - "${API_PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [monitoring]
+
+  scraper:
+    build:
+      context: ./backend
+    command: ["python", "-m", "scraper.worker"]
+    restart: unless-stopped
+    profiles: ["collector"]
+    environment:
+      BACKEND_URL: http://api:8000
+      SCRAPER_CONFIG: /config/scraper.yml
+      LOG_LEVEL: ${SCRAPER_LOG_LEVEL:-INFO}
+    env_file:
+      - path: ${SCRAPER_ENV_FILE:-./scraper.env}
+        required: false
+    volumes:
+      - ${SCRAPER_CONFIG_PATH:-./scraper.example.yml}:/config/scraper.yml:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      api:
+        condition: service_healthy
+    networks: [monitoring]
+
+volumes:
+  monitoring-postgres:
+
+networks:
+  monitoring:
