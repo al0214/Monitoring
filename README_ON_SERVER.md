@@ -8,7 +8,6 @@ Monitoring 웹 화면, Backend, 데이터베이스, Scraper, Exporter를 **Linux
 - Docker와 Docker Compose
 - Git
 - Python 3.12 이상
-- 웹 화면을 실행할 때는 Node.js와 npm도 필요합니다
 
 ## 1. 프로젝트 내려받기
 
@@ -61,17 +60,7 @@ curl http://localhost:9100/health/live
 
 ## 4. 웹 화면 열기
 
-프로젝트 폴더에서 다음 명령을 실행합니다.
-
-```bash
-cd frontend
-npm install
-npm run dev -- --host 0.0.0.0
-```
-
-웹 브라우저에서 `http://서버_IP_주소:5173`을 엽니다. 서버 안에서 직접 브라우저를 쓰는 경우에는 `http://localhost:5173`을 열면 됩니다.
-
-화면을 계속 사용하려면 이 명령을 실행한 터미널을 켜 둡니다. `Ctrl+C`를 누르면 웹 화면 서버가 종료됩니다.
+웹 화면도 Compose가 함께 실행합니다. 웹 브라우저에서 `http://서버_IP_주소:5173`을 엽니다. 서버 안에서 직접 브라우저를 쓰는 경우에는 `http://localhost:5173`을 열면 됩니다.
 
 ## 5. 웹에서 프로젝트와 Exporter 등록하기
 
@@ -152,11 +141,7 @@ sudo systemctl status monitoring-exporter
 
 ## 서버를 다시 켰을 때
 
-Backend, 데이터베이스, Scraper, Exporter는 자동으로 다시 시작됩니다. 웹 화면 개발 서버는 자동 시작되지 않으므로, 다시 보려면 `frontend` 폴더에서 다음 명령을 실행하세요.
-
-```bash
-npm run dev -- --host 0.0.0.0
-```
+Compose가 관리하는 웹 화면, Backend, 데이터베이스, Scraper와 systemd에 등록된 Exporter는 서버를 다시 켜도 자동으로 시작됩니다.
 
 ## 비밀값과 네트워크 주의사항
 

@@ -22,7 +22,7 @@ Linux 서버의 CPU·메모리·디스크·네트워크 사용량과 Docker 컨�
 
 저장소를 내려받아 프로젝트 폴더로 이동합니다. 프로젝트 루트는 `docker-compose.yml` 파일이 있는 폴더입니다.
 
-Backend와 데이터베이스를 시작합니다.
+웹 화면, Backend와 데이터베이스를 시작합니다.
 
 ```bash
 docker compose up --build -d
@@ -30,15 +30,7 @@ docker compose up --build -d
 
 이 기본 설정은 한 서버에서 시험하거나 개인적으로 쓸 때 간편합니다. 인터넷에 공개하거나 여러 사람이 사용하는 운영 서버라면 실행 전에 `.env` 파일에 강한 `POSTGRES_PASSWORD`와 `ACTION_SIGNING_SECRET`을 설정하세요. `.env`는 비밀값이므로 공유하거나 GitHub에 올리지 마세요.
 
-웹 화면은 개발 서버로 별도 실행합니다. 새 터미널에서 프로젝트 폴더 안의 `frontend` 폴더로 이동해 실행하세요.
-
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-브라우저에서 <http://localhost:5173>을 엽니다. 처음 접속할 때 관리자 비밀번호를 만듭니다. 비밀번호는 8자 이상이어야 합니다. Backend API 문서는 <http://localhost:8000/docs>에서 볼 수 있습니다.
+브라우저에서 <http://localhost:5173>을 엽니다. 다른 기기에서 접속하려면 `localhost` 대신 서버 IP 주소를 사용하세요. 처음 접속할 때 관리자 비밀번호를 만듭니다. 비밀번호는 8자 이상이어야 합니다. Backend API 문서는 <http://localhost:8000/docs>에서 볼 수 있습니다.
 
 ## 2. 웹에서 프로젝트와 Exporter 추가
 

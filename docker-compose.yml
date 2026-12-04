@@ -23,13 +23,24 @@ services:
     restart: unless-stopped
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-monitoring}:${POSTGRES_PASSWORD:-local-only-change-me}@db:5432/${POSTGRES_DB:-monitoring}
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5174}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       ACTION_SIGNING_SECRET: ${ACTION_SIGNING_SECRET:-}
     ports:
-      - "${API_PORT:-8000}:8000"
+      - "${API_PORT:-8001}:8001"
     depends_on:
       db:
+        condition: service_healthy
+    networks: [monitoring]
+
+  frontend:
+    build:
+      context: ./frontend
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-5174}:80"
+    depends_on:
+      api:
         condition: service_healthy
     networks: [monitoring]
 
@@ -40,7 +51,7 @@ services:
     restart: unless-stopped
     profiles: ["collector"]
     environment:
-      BACKEND_URL: http://api:8000
+      BACKEND_URL: http://api:8001
       SCRAPER_CONFIG: /config/scraper.yml
       LOG_LEVEL: ${SCRAPER_LOG_LEVEL:-INFO}
     env_file:
