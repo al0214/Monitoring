@@ -1,3 +1,5 @@
+name: monitoringproject
+
 services:
   db:
     image: postgres:17-alpine
@@ -5,33 +7,38 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-monitoring}
       POSTGRES_USER: ${POSTGRES_USER:-monitoring}
-      # A local-only default keeps first startup simple. Set POSTGRES_PASSWORD
-      # in .env for production deployments.
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-only-change-me}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
     volumes:
       - monitoring-postgres:/var/lib/postgresql/data
+      - monitoring-db-secrets:/run/db-secrets
+      - ./backend/postgres-entrypoint.sh:/usr/local/bin/monitoring-postgres-entrypoint.sh:ro
+    entrypoint: ["/bin/sh", "/usr/local/bin/monitoring-postgres-entrypoint.sh"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
       interval: 5s
       timeout: 3s
       retries: 10
-    networks: [monitoring]
+    networks: [database]
 
   api:
     build:
       context: ./backend
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-monitoring}:${POSTGRES_PASSWORD:-local-only-change-me}@db:5432/${POSTGRES_DB:-monitoring}
+      POSTGRES_DB: ${POSTGRES_DB:-monitoring}
+      POSTGRES_USER: ${POSTGRES_USER:-monitoring}
+      DB_PASSWORD_FILE: /run/db-secrets/password
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5174}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       ACTION_SIGNING_SECRET: ${ACTION_SIGNING_SECRET:-}
     ports:
-      - "${API_PORT:-8001}:8001"
+      - "127.0.0.1:${API_PORT:-8001}:8000"
+    volumes:
+      - monitoring-db-secrets:/run/db-secrets:ro
     depends_on:
       db:
         condition: service_healthy
-    networks: [monitoring]
+    networks: [monitoring, database]
 
   frontend:
     build:
@@ -51,7 +58,7 @@ services:
     restart: unless-stopped
     profiles: ["collector"]
     environment:
-      BACKEND_URL: http://api:8001
+      BACKEND_URL: http://api:8000
       SCRAPER_CONFIG: /config/scraper.yml
       LOG_LEVEL: ${SCRAPER_LOG_LEVEL:-INFO}
     env_file:
@@ -68,6 +75,9 @@ services:
 
 volumes:
   monitoring-postgres:
+  monitoring-db-secrets:
 
 networks:
   monitoring:
+  database:
+    internal: true

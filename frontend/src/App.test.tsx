@@ -73,6 +73,7 @@ describe("Monitoring frontend", () => {
     expect(screen.getByRole("button", { name: /Create project/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /HTTP Metrics/ }));
     expect(await screen.findByText("Request volume")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Select project" })).toHaveValue("All projects");
     expect(screen.getByText("All HTTP endpoints")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Containers/ }));
     expect(await screen.findByRole("heading", { name: "Container Status" })).toBeInTheDocument();

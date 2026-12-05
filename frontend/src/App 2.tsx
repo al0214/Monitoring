@@ -69,7 +69,7 @@ export default function App() {
   const [hostname, setHostname] = useState("");
   const [agentApiUrl, setAgentApiUrl] = useState(window.location.origin);
   const [commandCopied, setCommandCopied] = useState(false);
-  const [registrationToken, setRegistrationToken] = useState(import.meta.env.DEV ? "dev-registration-token" : "");
+  const [registrationToken, setRegistrationToken] = useState("");
   const [createdServer, setCreatedServer] = useState<CreatedServer | null>(null);
   const [connectionCheck, setConnectionCheck] = useState<ConnectionCheck | null>(null);
   const connectionRunId = useRef(0);
@@ -452,7 +452,7 @@ export default function App() {
               <label>서버 이름<input required value={serverName} onChange={(event) => setServerName(event.target.value)} placeholder="예: 쇼핑몰 웹 서버" /></label>
               <label>컴퓨터 이름 또는 주소<input required value={hostname} onChange={(event) => setHostname(event.target.value)} placeholder="예: web-01 또는 192.168.1.20" /></label>
               <label>모니터링 웹 주소<input required type="url" value={agentApiUrl} onChange={(event) => setAgentApiUrl(event.target.value)} placeholder="예: http://192.168.1.10:5173" /><small>대상 서버에서 접속할 수 있는 주소입니다. localhost는 다른 서버에서 접속할 수 없으니 IP 주소나 도메인을 입력하세요.</small></label>
-              <label>서버 등록 키<input required type="password" value={registrationToken} onChange={(event) => setRegistrationToken(event.target.value)} placeholder="관리자에게 받은 등록 키" /><small>별도 설정을 하지 않은 로컬 개발 환경에서는 dev-registration-token을 입력하세요.</small></label>
+              <label>서버 등록 키<input required type="password" value={registrationToken} onChange={(event) => setRegistrationToken(event.target.value)} placeholder="관리자에게 받은 등록 키" /></label>
               {serverError && <p className="notice">{serverError}</p>}
               <button type="submit">서버 등록</button>
             </form>

@@ -2,6 +2,8 @@
 
 Linux 서버의 CPU·메모리·디스크·네트워크 사용량과 Docker 컨테이너 상태를 모아 웹 화면에서 보여주는 모니터링 도구입니다.
 
+비전공자를 위한 쉬운 설치 방법은 [README_BEGINNER.md](README_BEGINNER.md)를 참고하세요. 이 문서는 전체 설치·설정 과정을 설명하는 기술 안내입니다.
+
 ## 먼저 알아둘 것
 
 데이터를 모으려면 두 프로그램이 함께 동작해야 합니다.
@@ -28,9 +30,9 @@ Linux 서버의 CPU·메모리·디스크·네트워크 사용량과 Docker 컨�
 docker compose up --build -d
 ```
 
-이 기본 설정은 한 서버에서 시험하거나 개인적으로 쓸 때 간편합니다. 인터넷에 공개하거나 여러 사람이 사용하는 운영 서버라면 실행 전에 `.env` 파일에 강한 `POSTGRES_PASSWORD`와 `ACTION_SIGNING_SECRET`을 설정하세요. `.env`는 비밀값이므로 공유하거나 GitHub에 올리지 마세요.
+데이터베이스 비밀번호는 첫 실행 시 임의로 생성되어 DB와 Backend만 연결된 별도 Docker 볼륨에 저장됩니다. 인터넷에 공개하는 운영 서버라면 HTTPS를 설정하고 `.env`에 강한 `ACTION_SIGNING_SECRET`과 `COOKIE_SECURE=true`를 설정하세요. 기존 DB를 업그레이드할 때는 이전에 사용한 `.env`의 `POSTGRES_PASSWORD`를 보존하세요. 예전 설치 때 비밀번호를 별도로 지정하지 않았다면 DB 볼륨을 삭제하지 말고 먼저 이전 설정을 확인하세요.
 
-브라우저에서 <http://localhost:5173>을 엽니다. 다른 기기에서 접속하려면 `localhost` 대신 서버 IP 주소를 사용하세요. 처음 접속할 때 관리자 비밀번호를 만듭니다. 비밀번호는 8자 이상이어야 합니다. Backend API 문서는 <http://localhost:8000/docs>에서 볼 수 있습니다.
+브라우저에서 <http://localhost:5174>을 엽니다. 다른 기기에서 접속하려면 `localhost` 대신 서버 IP 주소를 사용하세요. 처음 접속할 때 관리자 비밀번호를 만듭니다. 비밀번호는 8자 이상이어야 합니다. Backend API 문서는 서버 안에서 <http://localhost:8001/docs>로 볼 수 있습니다.
 
 ## 2. 웹에서 프로젝트와 Exporter 추가
 
@@ -107,6 +109,8 @@ SCRAPER_CONFIG_PATH=./scraper.yml \
 SCRAPER_ENV_FILE=./scraper.env \
 docker compose --profile collector up --build -d scraper
 ```
+
+이 명령은 처음 실행한 Compose 프로젝트와 같은 이름(`monitoringproject`)을 사용하므로 기존 Backend와 데이터베이스를 재사용합니다. 프로젝트 폴더에서 실행하세요.
 
 잠시 기다린 뒤 웹 화면을 새로고침하면 수집된 정보가 표시됩니다. `scraper.yml`과 `scraper.env`에는 비밀값이 있으니 GitHub에 올리지 마세요. 두 파일은 `.gitignore`에 등록되어 있습니다.
 

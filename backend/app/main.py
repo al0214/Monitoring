@@ -5,29 +5,47 @@ import io
 import json
 import os
 import secrets
-from urllib.parse import quote, urlparse
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Any
+from urllib.parse import quote, urlparse, urlsplit
 
 import httpx
-import psutil
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pwdlib import PasswordHash
 from sqlalchemy import func, or_, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import (
-    AlertInstance, AlertRule, ContainerAction, ContainerRecord, Exporter,
-    HttpMetricSample, LogEntry, MetricSample, Project, User, UserSession,
-    UserSetting, utc_now,
+    AlertInstance,
+    AlertRule,
+    ContainerAction,
+    ContainerRecord,
+    Exporter,
+    HttpMetricSample,
+    LogEntry,
+    MetricSample,
+    Project,
+    User,
+    UserSession,
+    UserSetting,
+    utc_now,
 )
 from app.schemas import (
-    AlertRuleCreate, ContainerActionRequest, ExporterCreate, LoginRequest,
-    LogCreate, PasswordChange, ProjectCreate, RestartPolicyRequest,
-    SettingsUpdate, TelemetryPayload,
+    AlertRuleCreate,
+    ContainerActionRequest,
+    ExporterCreate,
+    ExporterUpdate,
+    LogCreate,
+    LoginRequest,
+    PasswordChange,
+    ProjectCreate,
+    RestartPolicyRequest,
+    SettingsUpdate,
+    TelemetryPayload,
 )
 
 password_hasher = PasswordHash.recommended()
@@ -37,13 +55,12 @@ DbSession = Annotated[Session, Depends(get_db)]
 
 app = FastAPI(title="MonitoringProject API", version="1.0.0")
 origins = [item.strip() for item in os.getenv("CORS_ORIGINS", "http://localhost:5173").split(",") if item.strip()]
+if "*" in origins:
+    raise RuntimeError("CORS_ORIGINS cannot contain '*' when credentialed sessions are enabled")
 app.add_middleware(
     CORSMiddleware, allow_origins=origins, allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"], allow_headers=["*"],
 )
-
-
-from fastapi import Request
 
 
 def authenticated_user(request: Request, db: DbSession) -> User:
@@ -62,6 +79,32 @@ def authenticated_user(request: Request, db: DbSession) -> User:
     return user
 
 
+@app.middleware("http")
+async def protect_cookie_mutations_and_sensitive_responses(request: Request, call_next):
+    if request.method not in {"GET", "HEAD", "OPTIONS"} and SESSION_COOKIE in request.cookies:
+        if request.headers.get("sec-fetch-site", "").lower() == "cross-site":
+            return JSONResponse({"detail": "Cross-site request blocked"}, status_code=403)
+        origin = request.headers.get("origin")
+        if origin:
+            parsed_origin = urlsplit(origin)
+            host = request.headers.get("host", "")
+            expected_scheme = request.headers.get("x-forwarded-proto", request.url.scheme).split(",", 1)[0].strip()
+            if parsed_origin.netloc.lower() != host.lower() or parsed_origin.scheme.lower() != expected_scheme.lower():
+                return JSONResponse({"detail": "Request origin is not allowed"}, status_code=403)
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            if int(content_length) > 10 * 1024 * 1024:
+                return JSONResponse({"detail": "Request body is too large"}, status_code=413)
+        except ValueError:
+            return JSONResponse({"detail": "Invalid Content-Length"}, status_code=400)
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Pragma"] = "no-cache"
+    return response
+
+
 AuthedUser = Annotated[User, Depends(authenticated_user)]
 
 
@@ -74,8 +117,16 @@ def mask_secrets(value: str | None) -> str | None:
     if not value:
         return value
     import re
+    value = re.sub(
+        r"\b(authorization\s*[:=]\s*)(?:bearer|basic)\s+[^\s,;]+",
+        r"\1[REDACTED]", value, flags=re.IGNORECASE,
+    )
+    value = re.sub(
+        r"\bBearer\s+[A-Za-z0-9._~+/-]+=*",
+        "Bearer [REDACTED]", value, flags=re.IGNORECASE,
+    )
     return re.sub(
-        r"\b(password|passwd|token|secret|api[_-]?key)\s*([=:])\s*([^\s,;]+)",
+        r"([\"']?(?:password|passwd|token|secret|api[_-]?key)[\"']?\s*[:=]\s*)([\"']?)[^\s,;\"'}]+",
         r"\1\2[REDACTED]", value, flags=re.IGNORECASE,
     )
 
@@ -155,9 +206,13 @@ def bootstrap(payload: LoginRequest, db: DbSession, response: Response) -> dict[
         raise HTTPException(status_code=409, detail="Initial account has already been created")
     user = User(email="admin@localhost", password_hash=password_hasher.hash(payload.password), role="admin")
     db.add(user)
-    db.flush()
-    db.add(UserSetting(user_id=user.id))
-    db.commit()
+    try:
+        db.flush()
+        db.add(UserSetting(user_id=user.id))
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Initial account has already been created") from exc
     db.refresh(user)
     issue_session(user, db, response)
     return {"id": user.id, "email": user.email, "role": user.role}
@@ -181,7 +236,7 @@ def issue_session(user: User, db: Session, response: Response) -> None:
     db.commit()
     response.set_cookie(
         SESSION_COOKIE, raw_token, httponly=True, secure=os.getenv("COOKIE_SECURE", "false").lower() == "true",
-        samesite="lax", max_age=SESSION_DAYS * 86400, path="/",
+        samesite="strict", max_age=SESSION_DAYS * 86400, path="/",
     )
 
 
@@ -302,6 +357,34 @@ def create_exporter(payload: ExporterCreate, db: DbSession, user: AuthedUser) ->
     return {**exporter_payload(db, row), "registration_token": raw_token}
 
 
+@app.patch("/api/v1/exporters/{exporter_id}")
+def update_exporter(
+    exporter_id: int, payload: ExporterUpdate, db: DbSession, user: AuthedUser,
+) -> dict[str, Any]:
+    row = db.get(Exporter, exporter_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Exporter not found")
+    changes = payload.model_dump(exclude_unset=True)
+    if "project_id" in changes:
+        project = db.get(Project, changes["project_id"])
+        if not project or project.is_deleted:
+            raise HTTPException(status_code=404, detail="Project not found")
+        row.project_id = project.id
+    if "name" in changes:
+        row.name = changes["name"].strip()
+    if "host" in changes:
+        row.host = changes["host"].strip()
+    if not row.name or not row.host:
+        raise HTTPException(status_code=422, detail="Exporter name and host cannot be empty")
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Exporter name already exists in this project") from exc
+    db.refresh(row)
+    return exporter_payload(db, row)
+
+
 @app.post("/api/v1/exporters/{exporter_id}/rotate-token")
 def rotate_exporter_token(exporter_id: int, db: DbSession, user: AuthedUser) -> dict[str, str]:
     row = db.get(Exporter, exporter_id)
@@ -332,6 +415,13 @@ def log_payload(row: LogEntry) -> dict[str, Any]:
     }
 
 
+def sanitize_log_values(values: dict[str, Any]) -> dict[str, Any]:
+    for field in ("message", "details", "stack_trace"):
+        if field in values:
+            values[field] = mask_secrets(values[field])
+    return values
+
+
 @app.get("/api/v1/logs")
 def logs(
     db: DbSession, user: AuthedUser, project_id: int | None = None, exporter_id: int | None = None,
@@ -351,7 +441,7 @@ def logs(
 
 @app.post("/api/v1/logs", response_model=None, status_code=201)
 def create_log(payload: LogCreate, db: DbSession, user: AuthedUser) -> dict[str, Any]:
-    values = payload.model_dump(exclude_none=True)
+    values = sanitize_log_values(payload.model_dump(exclude_none=True))
     row = LogEntry(**values)
     db.add(row)
     db.commit()
@@ -422,14 +512,16 @@ def ingest(payload: TelemetryPayload, db: DbSession, x_exporter_token: Annotated
                     timestamp=stamp, labels={"container_external_id": external_id},
                 ))
     for entry in payload.logs:
-        values = entry.model_dump(exclude_none=True)
+        values = sanitize_log_values(entry.model_dump(exclude_none=True))
         values.pop("project_id", None)
         values.pop("exporter_id", None)
-        db.add(LogEntry(**values, project_id=entry.project_id or exporter.project_id, exporter_id=exporter.id))
+        db.add(LogEntry(**values, project_id=exporter.project_id, exporter_id=exporter.id))
     for http in payload.http_metrics:
+        raw_endpoint = str(http.get("endpoint", "/"))
+        endpoint = raw_endpoint.split("?", 1)[0].split("#", 1)[0][:512] or "/"
         db.add(HttpMetricSample(
             project_id=exporter.project_id, exporter_id=exporter.id,
-            endpoint=str(http.get("endpoint", "/")), method=str(http.get("method", "GET")),
+            endpoint=endpoint, method=str(http.get("method", "GET"))[:12],
             status_code=int(http.get("status_code", 200)), request_count=int(http.get("request_count", 1)),
             latency_sum_ms=float(http.get("latency_sum_ms", 0)), latency_p95_ms=http.get("latency_p95_ms"),
             timestamp=stamp,

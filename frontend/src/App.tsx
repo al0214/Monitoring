@@ -67,6 +67,9 @@ const translations: Record<string, string> = {
   "Recent logs": "최근 로그", "Latest events from your infrastructure": "인프라에서 발생한 최신 이벤트", "View all logs": "전체 로그 보기",
   "Manage the agents collecting data from your hosts.": "호스트 데이터를 수집하는 Agent를 관리합니다.",
   "Search exporters...": "Exporter 검색...", "All status": "전체 상태", "exporters": "개",
+  "Edit": "수정", "Delete": "삭제", "Save changes": "변경 사항 저장", "Cancel": "취소",
+  "Edit exporter": "Exporter 수정", "Delete exporter?": "Exporter를 삭제할까요?",
+  "This also removes its stored metrics and containers.": "저장된 메트릭과 컨테이너 정보도 함께 삭제됩니다.",
   "No exporters match your search.": "검색 결과가 없습니다.", "Search and inspect events collected from your infrastructure.": "인프라에서 수집된 이벤트를 검색하고 확인합니다.",
   "Search messages, projects...": "메시지, 프로젝트 검색...", "All levels": "전체 중요도", "events": "개 이벤트",
   "No logs match your filters.": "필터에 맞는 로그가 없습니다.", "Review and manage": "다음을 확인하고 관리합니다:",
@@ -177,7 +180,7 @@ const translations: Record<string, string> = {
   "Password storage requires a secure browser context.": "보안 브라우저 환경에서만 비밀번호를 저장할 수 있습니다.",
   "Monitoring guide": "모니터링 안내", "This workspace": "이 워크스페이스",
   "Dashboard: service health and key metrics at a glance.": "대시보드: 서비스 상태와 주요 지표를 한눈에 확인합니다.",
-  "HTTP Metrics: request volume, status codes, and latency by project.": "HTTP 메트릭: 프로젝트별 요청량, 상태 코드, 지연 시간을 확인합니다.",
+  "HTTP Metrics: request volume, status codes, and latency across projects or for an individual project.": "HTTP 메트릭: 전체 프로젝트 또는 개별 프로젝트의 요청량, 상태 코드, 지연 시간을 확인합니다.",
   "Logs: search, filter, and inspect application events.": "로그: 애플리케이션 이벤트를 검색하고 필터링하며 상세 내용을 확인합니다.",
   "Infrastructure: host CPU, memory, GPU, disk, swap, and network metrics.": "인프라: 호스트 CPU, 메모리, GPU, 디스크, 스왑, 네트워크 지표를 확인합니다.",
   "Containers: inspect resource usage, toggle charts, and manage sample container actions.": "컨테이너: 리소스를 확인하고 그래프를 열며 예시 컨테이너 동작을 관리합니다.",
@@ -305,10 +308,50 @@ function Dashboard({ onNavigate }: { onNavigate: (page: PageId) => void }) {
 
 function ExportersPage({ onAdd }: { onAdd: () => void }) {
   const t = useT();
-  const { exporters } = useMonitoringData();
+  const { exporters, projects, refresh } = useMonitoringData();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("All status");
   const [selected, setSelected] = useState<Exporter | null>(null);
+  const [editing, setEditing] = useState<Exporter | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editHost, setEditHost] = useState("");
+  const [editProjectId, setEditProjectId] = useState("");
+  const [saving, setSaving] = useState(false);
+  const showError = useErrorNotice();
+  const openEdit = (item: Exporter) => {
+    setSelected(null);
+    setEditing(item);
+    setEditName(item.name);
+    setEditHost(item.host);
+    setEditProjectId(String(item.projectId ?? projects.find((project) => project.name === item.project)?.id ?? ""));
+  };
+  const saveEdit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!editing) return;
+    setSaving(true);
+    try {
+      await apiRequest(`/exporters/${editing.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ name: editName.trim(), host: editHost.trim(), project_id: Number(editProjectId) }),
+      });
+      setEditing(null);
+      refresh();
+    } catch (error) {
+      showError(error instanceof Error ? error.message : "Could not update exporter.");
+    } finally {
+      setSaving(false);
+    }
+  };
+  const deleteExporter = async (item: Exporter) => {
+    if (!window.confirm(`${t("Delete exporter?")} ${item.name}\n${t("This also removes its stored metrics and containers.")}`)) return;
+    try {
+      await apiRequest(`/exporters/${item.id}`, { method: "DELETE" });
+      setSelected(null);
+      refresh();
+    } catch (error) {
+      showError(error instanceof Error ? error.message : "Could not delete exporter.");
+    }
+  };
   const visible = useMemo(() => exporters.filter((item) =>
     (filter === "All status" || item.status === filter) &&
     `${item.name} ${item.host} ${item.project}`.toLowerCase().includes(query.toLowerCase()),
@@ -316,7 +359,8 @@ function ExportersPage({ onAdd }: { onAdd: () => void }) {
   return <><div className="welcome-row"><div><p className="eyebrow">{t("INFRASTRUCTURE")}</p><h2>Exporters</h2><p className="subheading">{t("Manage the agents collecting data from your hosts.")}</p></div><button className="primary-button" onClick={onAdd}>＋ {t("Add exporter")}</button></div>
     <div className="filter-row"><label className="search-box"><span>⌕</span><input aria-label={t("Search exporters")} placeholder={t("Search exporters...")} value={query} onChange={(event) => setQuery(event.target.value)} /></label><select aria-label={t("Filter exporter status")} value={filter} onChange={(event) => setFilter(event.target.value)}><option value="All status">{t("All status")}</option><option>Online</option><option>Warning</option><option>Offline</option></select><span className="result-count">{visible.length} {t("exporters")}</span></div>
     <section className="panel"><div className="table-scroll"><table><thead><tr><th>{t("EXPORTER")}</th><th>{t("PROJECT")}</th><th>{t("STATUS")}</th><th>{t("CPU")}</th><th>{t("MEMORY")}</th><th>{t("LAST SEEN")}</th><th /></tr></thead><tbody>{visible.map((item) => <tr key={item.id}><td><div className="table-primary">{item.name}<small>{item.host}</small></div></td><td>{item.project}</td><td><StatusBadge status={item.status} /></td><td>{item.cpu}%</td><td>{item.memory}%</td><td className="muted-cell">{item.lastSeen}</td><td><button className="icon-button" aria-label={`${t("View")} ${item.name}`} onClick={() => setSelected(item)}>···</button></td></tr>)}</tbody></table>{visible.length === 0 && <div className="empty-state">{t("No exporters match your search.")}</div>}</div></section>
-    {selected && <div className="modal-backdrop" onClick={() => setSelected(null)}><section className="modal-card" role="dialog" aria-modal="true" aria-label={`${selected.name} details`} onClick={(event) => event.stopPropagation()}><button className="modal-close" onClick={() => setSelected(null)} aria-label="Close">×</button><p className="eyebrow">EXPORTER DETAILS</p><h3>{selected.name}</h3><p>{selected.host} · {selected.project}</p><div className="detail-grid"><span>Status<strong><StatusBadge status={selected.status} /></strong></span><span>CPU<strong>{selected.cpu}%</strong></span><span>Memory<strong>{selected.memory}%</strong></span></div><button className="primary-button" onClick={() => setSelected(null)}>Done</button></section></div>}
+     {selected && <div className="modal-backdrop" onClick={() => setSelected(null)}><section className="modal-card" role="dialog" aria-modal="true" aria-label={`${selected.name} details`} onClick={(event) => event.stopPropagation()}><button className="modal-close" onClick={() => setSelected(null)} aria-label="Close">×</button><p className="eyebrow">EXPORTER DETAILS</p><h3>{selected.name}</h3><p>{selected.host} · {selected.project}</p><div className="detail-grid"><span>Status<strong><StatusBadge status={selected.status} /></strong></span><span>CPU<strong>{selected.cpu}%</strong></span><span>Memory<strong>{selected.memory}%</strong></span></div><div className="modal-actions"><button type="button" className="outline-button" onClick={() => openEdit(selected)}>{t("Edit")}</button><button type="button" className="outline-button danger-button" onClick={() => void deleteExporter(selected)}>{t("Delete")}</button><button type="button" className="primary-button" onClick={() => setSelected(null)}>Done</button></div></section></div>}
+     {editing && <div className="modal-backdrop" onClick={() => setEditing(null)}><form className="modal-card exporter-edit-modal" role="dialog" aria-modal="true" aria-label={t("Edit exporter")} onClick={(event) => event.stopPropagation()} onSubmit={(event) => void saveEdit(event)}><button type="button" className="modal-close" onClick={() => setEditing(null)} aria-label="Close">×</button><p className="eyebrow">{t("INFRASTRUCTURE")}</p><h3>{t("Edit exporter")}</h3><label>{t("Project")}<select required value={editProjectId} onChange={(event) => setEditProjectId(event.target.value)}><option value="">{t("Select project")}</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label><label className="input-label">{t("Name")}<input required value={editName} onChange={(event) => setEditName(event.target.value)} /></label><label className="input-label">{t("Hostname")}<input required value={editHost} onChange={(event) => setEditHost(event.target.value)} /></label><div className="modal-actions"><button type="button" className="outline-button" onClick={() => setEditing(null)}>{t("Cancel")}</button><button type="submit" className="primary-button" disabled={saving}>{t(saving ? "Saving..." : "Save changes")}</button></div></form></div>}
   </>;
 }
 
@@ -473,7 +517,7 @@ function HttpMetricsPage() {
   return <>
     <div className="welcome-row http-page-heading">
       <div><p className="eyebrow">{t("MONITORING")}</p><h2>{t("HTTP Metrics")}</h2><p className="subheading">{t("HTTP Metrics")}</p></div>
-      {httpProjectMetrics.length > 0 && <label className="project-picker"><span>{t("Select project")}</span><select aria-label={t("Select project")} value={selectedProject} onChange={(event) => { setSelectedProject(event.target.value); }}>{httpProjectMetrics.map((item) => <option key={item.id} value={item.project}>{item.project}</option>)}</select></label>}
+      <label className="project-picker"><span>{t("Select project")}</span><select aria-label={t("Select project")} value={selectedProject} onChange={(event) => { setSelectedProject(event.target.value); }}>{httpProjectMetrics.map((item) => <option key={item.id} value={item.project}>{item.project === "All projects" ? t(item.project) : item.project}</option>)}</select></label>
     </div>
     <section className="http-kpi-grid">
       <article className="http-kpi-card"><div>{t("HTTP REQUEST")}<span className="stat-icon mint">⇄</span></div><strong>{metrics.requestsPerSecond}<small> req/s</small></strong><p>{t("Requests per second")}</p></article>
@@ -706,7 +750,7 @@ function AddExporterModal({ onClose }: { onClose: () => void }) {
 
 function GuideModal({ onClose }: { onClose: () => void }) {
   const t = useT();
-  return <div className="modal-backdrop" onClick={onClose}><section className="modal-card guide-modal" role="dialog" aria-modal="true" aria-label={t("Monitoring guide")} onClick={(event) => event.stopPropagation()}><button className="modal-close" onClick={onClose} aria-label={t("Close")}>×</button><p className="eyebrow">{t("HELP")}</p><h3>{t("Monitoring guide")}</h3><p>{t("This workspace")}</p><ul>{["Dashboard: service health and key metrics at a glance.", "HTTP Metrics: request volume, status codes, and latency by project.", "Logs: search, filter, and inspect application events.", "Infrastructure: host CPU, memory, GPU, disk, swap, and network metrics.", "Containers: inspect resource usage, toggle charts, and manage sample container actions.", "Exporter, alerts, projects, and settings provide supporting configuration and monitoring views."].map((item) => <li key={item}>{t(item)}</li>)}</ul><button className="primary-button" onClick={onClose}>{t("Close")}</button></section></div>;
+  return <div className="modal-backdrop" onClick={onClose}><section className="modal-card guide-modal" role="dialog" aria-modal="true" aria-label={t("Monitoring guide")} onClick={(event) => event.stopPropagation()}><button className="modal-close" onClick={onClose} aria-label={t("Close")}>×</button><p className="eyebrow">{t("HELP")}</p><h3>{t("Monitoring guide")}</h3><p>{t("This workspace")}</p><ul>{["Dashboard: service health and key metrics at a glance.", "HTTP Metrics: request volume, status codes, and latency across projects or for an individual project.", "Logs: search, filter, and inspect application events.", "Infrastructure: host CPU, memory, GPU, disk, swap, and network metrics.", "Containers: inspect resource usage, toggle charts, and manage sample container actions.", "Exporter, alerts, projects, and settings provide supporting configuration and monitoring views."].map((item) => <li key={item}>{t(item)}</li>)}</ul><button className="primary-button" onClick={onClose}>{t("Close")}</button></section></div>;
 }
 
 function PasswordModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
@@ -828,7 +872,7 @@ async function loadMonitoringData(): Promise<Omit<MonitoringData, "loading" | "r
     });
   });
   const chartData = [...chartMap.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, point]) => point);
-  const httpProjectMetrics: ApiHttpProject[] = await Promise.all(rawProjects.map(async (project) => {
+  const projectHttpMetrics: ApiHttpProject[] = await Promise.all(rawProjects.map(async (project) => {
     const query = queryString({ project_id: project.id });
     const [httpSummary, endpoints, series] = await Promise.all([
       safe<any>(`/http-metrics/summary${query}`, {}),
@@ -860,6 +904,43 @@ async function loadMonitoringData(): Promise<Omit<MonitoringData, "loading" | "r
       latencySeries: chart.map((item) => item.latency.length ? Math.max(...item.latency) : 0),
     };
   }));
+  const allEndpoints = new Map<string, ApiHttpProject["endpoints"][number]>();
+  projectHttpMetrics.forEach((project) => project.endpoints.forEach((endpoint) => {
+    const key = `${endpoint.method}:${endpoint.path}`;
+    const existing = allEndpoints.get(key);
+    if (existing) {
+      const requests = existing.requests + endpoint.requests;
+      existing.latency = requests ? (existing.latency * existing.requests + endpoint.latency * endpoint.requests) / requests : 0;
+      existing.requests = requests;
+      if (endpoint.status > existing.status) existing.status = endpoint.status;
+    } else {
+      allEndpoints.set(key, { ...endpoint });
+    }
+  }));
+  const totalHttpRequests = projectHttpMetrics.reduce((sum, item) => sum + item.totalRequests, 0);
+  const allStatusCodes = projectHttpMetrics.reduce((counts, item) => {
+    Object.entries(item.statusCodes).forEach(([code, count]) => { counts[code] = (counts[code] ?? 0) + count; });
+    return counts;
+  }, { "2xx": 0, "3xx": 0, "4xx": 0, "5xx": 0 } as Record<string, number>);
+  const maxSeriesLength = Math.max(0, ...projectHttpMetrics.map((item) => item.requestSeries.length));
+  const allRequestsSeries = Array.from({ length: maxSeriesLength }, (_, index) =>
+    projectHttpMetrics.reduce((sum, item) => sum + (item.requestSeries[index] ?? 0), 0));
+  const allLatencySeries = Array.from({ length: maxSeriesLength }, (_, index) => {
+    const values = projectHttpMetrics.map((item) => item.latencySeries[index] ?? 0).filter((value) => value > 0);
+    return values.length ? Math.max(...values) : 0;
+  });
+  const httpProjectMetrics: ApiHttpProject[] = [{
+    id: -1, project: "All projects", totalRequests: totalHttpRequests,
+    requestsPerSecond: projectHttpMetrics.reduce((sum, item) => sum + item.requestsPerSecond, 0),
+    latencyMs: totalHttpRequests
+      ? projectHttpMetrics.reduce((sum, item) => sum + item.latencyMs * item.totalRequests, 0) / totalHttpRequests
+      : 0,
+    p95LatencyMs: Math.max(0, ...projectHttpMetrics.map((item) => item.p95LatencyMs)),
+    connection: projectHttpMetrics.some((item) => item.connection === "Connected") ? "Connected" : "Disconnected",
+    statusCodes: allStatusCodes,
+    endpoints: [...allEndpoints.values()].sort((a, b) => b.requests - a.requests),
+    requestSeries: allRequestsSeries, latencySeries: allLatencySeries,
+  }, ...projectHttpMetrics];
   return { exporters, logs, containers, alerts, alertRules: rawAlertRules, projects, httpProjectMetrics, chartData, summary, settings };
 }
 

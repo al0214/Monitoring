@@ -6,6 +6,8 @@ from exporter import agent
 def test_health_is_available_without_scrape_token():
     client = TestClient(agent.app)
     assert client.get("/health/live").json() == {"status": "ok"}
+    assert client.get("/docs").status_code == 404
+    assert client.get("/openapi.json").status_code == 404
 
 
 def test_telemetry_requires_valid_bearer_token(monkeypatch):

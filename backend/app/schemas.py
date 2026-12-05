@@ -30,6 +30,12 @@ class ExporterCreate(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
+class ExporterUpdate(BaseModel):
+    project_id: int | None = None
+    name: str | None = Field(default=None, min_length=1, max_length=160)
+    host: str | None = Field(default=None, min_length=1, max_length=255)
+
+
 class ExporterRead(ORMModel):
     id: int
     project_id: int
@@ -52,8 +58,8 @@ class LogCreate(BaseModel):
     container_name: str | None = Field(default=None, max_length=160)
     service: str | None = Field(default=None, max_length=160)
     request_id: str | None = Field(default=None, max_length=160)
-    details: str | None = None
-    stack_trace: str | None = None
+    details: str | None = Field(default=None, max_length=50_000)
+    stack_trace: str | None = Field(default=None, max_length=100_000)
     timestamp: datetime | None = None
 
 
@@ -92,11 +98,11 @@ class MetricSeries(BaseModel):
 
 class TelemetryPayload(BaseModel):
     collected_at: datetime | None = None
-    host: dict[str, Any] = Field(default_factory=dict)
-    metrics: dict[str, float] = Field(default_factory=dict)
-    containers: list[dict[str, Any]] = Field(default_factory=list)
-    logs: list[LogCreate] = Field(default_factory=list)
-    http_metrics: list[dict[str, Any]] = Field(default_factory=list)
+    host: dict[str, Any] = Field(default_factory=dict, max_length=256)
+    metrics: dict[str, float] = Field(default_factory=dict, max_length=256)
+    containers: list[dict[str, Any]] = Field(default_factory=list, max_length=2_000)
+    logs: list[LogCreate] = Field(default_factory=list, max_length=5_000)
+    http_metrics: list[dict[str, Any]] = Field(default_factory=list, max_length=5_000)
 
 
 class ContainerActionRequest(BaseModel):

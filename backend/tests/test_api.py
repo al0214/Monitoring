@@ -7,7 +7,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.database import Base, get_db
-from app.main import app
+from app.main import app, mask_secrets
 
 
 @pytest.fixture()
@@ -63,9 +63,16 @@ def test_logs_are_saved_and_returned(client: TestClient) -> None:
     assert logs.json()["total"] == 1
     assert logs.json()["items"][0]["level"] == "ERROR"
 
+    secret_log = client.post("/api/v1/logs", json={
+        "level": "INFO",
+        "message": "Authorization: Bearer secret-token",
+    })
+    assert secret_log.status_code == 201
+    assert "secret-token" not in secret_log.json()["message"]
+
     dashboard = client.get("/api/v1/dashboard")
     assert dashboard.status_code == 200
-    assert dashboard.json()["total_logs"] == 1
+    assert dashboard.json()["total_logs"] == 2
     assert dashboard.json()["error_count"] == 1
 
 
@@ -77,9 +84,29 @@ def test_bootstrap_is_one_time_and_login_checks_password(client: TestClient) -> 
     assert client.post("/api/v1/auth/login", json={"password": "secure-password"}).status_code == 200
 
 
+def test_session_cookie_is_strict_and_mutations_reject_foreign_origins(client: TestClient) -> None:
+    response = client.post("/api/v1/auth/bootstrap", json={"password": "secure-password"})
+    cookie = response.headers["set-cookie"].lower()
+    assert "httponly" in cookie
+    assert "samesite=strict" in cookie
+    assert response.headers["cache-control"] == "no-store"
+    blocked = client.put(
+        "/api/v1/auth/password",
+        headers={"Origin": "https://attacker.example"},
+        json={"current_password": "secure-password", "new_password": "another-secure-password"},
+    )
+    assert blocked.status_code == 403
+
+
+def test_secret_masking_redacts_bearer_and_json_values() -> None:
+    assert mask_secrets('Authorization: Bearer abc123') == "Authorization: [REDACTED]"
+    assert mask_secrets('{"api_key":"private-value"}') == '{"api_key":"[REDACTED]"}'
+
+
 def test_projects_exporter_telemetry_and_metric_series(client: TestClient) -> None:
     login(client)
     project = client.post("/api/v1/projects", json={"name": "Test Project"}).json()
+    other_project = client.post("/api/v1/projects", json={"name": "Other Project"}).json()
     exporter = client.post("/api/v1/exporters", json={
         "project_id": project["id"], "name": "node-1", "host": "localhost",
     }).json()
@@ -87,6 +114,8 @@ def test_projects_exporter_telemetry_and_metric_series(client: TestClient) -> No
     result = client.post("/api/v1/ingest", headers={"X-Exporter-Token": token}, json={
         "host": {"os": "Linux"},
         "metrics": {"cpu": 42.5, "gpu": 10.0},
+        "logs": [{"message": "test log", "project_id": other_project["id"]}],
+        "http_metrics": [{"endpoint": "/health?api_key=private-value", "status_code": 200}],
         "containers": [{
             "external_id": "abc123", "name": "worker", "status": "running",
             "gpu_percent": 10, "gpu_memory_used_bytes": 1024, "gpu_memory_total_bytes": 2048,
@@ -96,7 +125,35 @@ def test_projects_exporter_telemetry_and_metric_series(client: TestClient) -> No
     metrics = client.get("/api/v1/metrics/series?metric=gpu").json()
     assert metrics["points"][0]["value"] == 10
     assert client.get("/api/v1/exporters").json()[0]["status"] == "Online"
+    assert client.get("/api/v1/logs").json()["items"][0]["project_id"] == project["id"]
+    assert client.get(
+        "/api/v1/http-metrics/endpoints",
+        params={"project_id": project["id"]},
+    ).json()[0]["path"] == "/health"
     assert client.get("/api/v1/containers").json()[0]["gpu_memory_total_bytes"] == 2048
+
+
+def test_exporter_can_be_updated_and_deleted(client: TestClient) -> None:
+    login(client)
+    project = client.post("/api/v1/projects", json={"name": "Exporter project"}).json()
+    another_project = client.post("/api/v1/projects", json={"name": "Another project"}).json()
+    created = client.post("/api/v1/exporters", json={
+        "project_id": project["id"], "name": "node-before", "host": "10.0.0.1",
+    })
+    assert created.status_code == 201
+    exporter_id = created.json()["id"]
+
+    updated = client.patch(f"/api/v1/exporters/{exporter_id}", json={
+        "project_id": another_project["id"], "name": "node-after", "host": "10.0.0.2",
+    })
+    assert updated.status_code == 200
+    assert updated.json()["name"] == "node-after"
+    assert updated.json()["host"] == "10.0.0.2"
+    assert updated.json()["project_name"] == "Another project"
+
+    deleted = client.delete(f"/api/v1/exporters/{exporter_id}")
+    assert deleted.status_code == 204
+    assert client.get("/api/v1/exporters").json() == []
 
 
 def test_settings_projects_logs_and_alert_acknowledgement(client: TestClient) -> None:

@@ -244,7 +244,13 @@ class TelemetryCollector:
         return entries
 
 
-app = FastAPI(title="Monitoring Host Exporter", version="1.0.0")
+app = FastAPI(
+    title="Monitoring Host Exporter",
+    version="1.0.0",
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+)
 collector = TelemetryCollector()
 
 

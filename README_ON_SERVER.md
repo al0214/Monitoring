@@ -26,12 +26,12 @@ cd 저장소이름
 docker compose up --build -d
 ```
 
-이 기본 설정은 한 대의 서버에서 시험하거나 개인적으로 사용할 때 편리하도록 되어 있습니다. 데이터베이스 포트는 외부에 공개되지 않습니다. 인터넷에 공개하거나 여러 사람이 사용하는 운영 서버라면 실행 전에 프로젝트 폴더에 `.env` 파일을 만들고, 아래처럼 긴 임의의 비밀번호를 설정하세요.
+데이터베이스 비밀번호는 첫 실행 시 임의로 만들어져 DB와 Backend만 연결된 별도 Docker 볼륨에 저장됩니다. 기존 DB를 업그레이드할 때는 이전에 사용한 `.env`의 `POSTGRES_PASSWORD`를 보존하세요. 예전 설치 때 비밀번호를 따로 지정하지 않았다면 DB 볼륨을 삭제하지 말고 먼저 이전 설정을 확인하세요. 서버를 인터넷에 공개할 운영 환경이라면 HTTPS를 설정하고, `.env`에 강한 `ACTION_SIGNING_SECRET`과 `COOKIE_SECURE=true`를 설정하세요.
 
 ```bash
 cat > .env <<EOF
-POSTGRES_PASSWORD=$(openssl rand -hex 32)
 ACTION_SIGNING_SECRET=$(openssl rand -hex 32)
+COOKIE_SECURE=true
 EOF
 ```
 
@@ -60,7 +60,7 @@ curl http://localhost:9100/health/live
 
 ## 4. 웹 화면 열기
 
-웹 화면도 Compose가 함께 실행합니다. 웹 브라우저에서 `http://서버_IP_주소:5173`을 엽니다. 서버 안에서 직접 브라우저를 쓰는 경우에는 `http://localhost:5173`을 열면 됩니다.
+웹 화면도 Compose가 함께 실행합니다. 웹 브라우저에서 `http://서버_IP_주소:5174`를 엽니다. 서버 안에서 직접 브라우저를 쓰는 경우에는 `http://localhost:5174`를 열면 됩니다.
 
 ## 5. 웹에서 프로젝트와 Exporter 등록하기
 
@@ -122,6 +122,8 @@ SCRAPER_CONFIG_PATH=./scraper.yml \
 SCRAPER_ENV_FILE=./scraper.env \
 docker compose --profile collector up --build -d scraper
 ```
+
+이 명령은 처음 실행한 Compose 프로젝트와 같은 이름(`monitoringproject`)을 사용하므로 기존 Backend와 데이터베이스를 재사용합니다. 명령은 프로젝트 폴더에서 실행하세요.
 
 ## 7. 데이터 확인하기
 

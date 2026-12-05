@@ -97,8 +97,8 @@ async def poll_target(client: httpx.AsyncClient, backend_url: str, target: Targe
             wait = max(0.0, target.interval_seconds - (asyncio.get_running_loop().time() - started))
         except (httpx.HTTPError, ValueError, KeyError) as error:
             logger.warning(
-                "Collection failed project=%s exporter=%s reason=%s",
-                target.project, target.name, str(error)[:300],
+                "Collection failed project=%s exporter=%s error_type=%s",
+                target.project, target.name, type(error).__name__,
             )
             wait = min(backoff, target.interval_seconds)
             backoff = min(backoff * 2, target.interval_seconds)
