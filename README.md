@@ -73,6 +73,44 @@ curl http://localhost:9100/health/live
 
 설치 때 입력한 토큰은 Scraper 설정의 `NODE1_SCRAPE_TOKEN`으로 입력합니다.
 
+### FastAPI 애플리케이션의 HTTP 요청 메트릭도 수집하기
+
+HTTP 메트릭은 서버 Exporter가 네트워크 트래픽만 보고 알아낼 수 없습니다. 요청을 받는 FastAPI 앱 안에 계측을 추가하고, Exporter가 앱의 보호된 메트릭 경로를 주기적으로 읽도록 설정합니다. 이후 메트릭은 기존 경로인 **Exporter → Scraper → Backend**로 전달됩니다.
+
+#### MonitoringProject Backend 자체의 요청을 수집하는 경우
+
+1. Exporter 설치 때 사용할 Bearer 토큰을 정합니다.
+2. MonitoringProject 루트의 `.env`에 다음 값을 추가합니다. `HTTP_METRICS_SCRAPE_TOKEN`은 Exporter 설치 때 입력하는 scrape token과 반드시 같아야 합니다.
+
+   ```dotenv
+   HTTP_METRICS_SCRAPE_TOKEN=여기에_비밀_토큰
+   ```
+
+3. Exporter 설치 프로그램이 물어보는 URL에 `http://127.0.0.1:8001/internal/monitoring/http-metrics`를 입력합니다. `API_PORT`를 바꿨다면 그 포트를 사용합니다. Backend도 다시 시작합니다.
+
+#### 별도의 FastAPI 앱 요청을 수집하는 경우
+
+1. 이 저장소의 `backend/app/http_metrics.py` 파일을 모니터링할 FastAPI 앱 프로젝트에 복사합니다. 추가 Python 패키지는 필요하지 않습니다.
+2. 앱의 FastAPI 객체를 만드는 코드에 아래 내용을 추가합니다. `EXPORTER_SCRAPE_TOKEN`은 앞서 Exporter 설치 때 입력한 값과 같아야 합니다.
+
+   ```python
+   import os
+   from http_metrics import install_http_metrics
+
+   install_http_metrics(app, scrape_token=os.environ["EXPORTER_SCRAPE_TOKEN"])
+   ```
+
+3. 대상 앱 환경에 `EXPORTER_SCRAPE_TOKEN`을 설정하고, 앱을 다시 시작합니다.
+4. 모니터링 대상 서버에서 Exporter를 설치하거나 다시 실행할 때, 질문에 나오는 **FastAPI HTTP-metrics URL**에 앱 주소를 입력합니다. 앱이 다른 포트를 사용한다면 `8000`을 바꿉니다.
+
+   ```text
+   http://127.0.0.1:8000/internal/monitoring/http-metrics
+   ```
+
+   Exporter 설치가 이미 끝났다면 `/etc/monitoring-exporter.env`에 `EXPORTER_HTTP_METRICS_URL` 값을 추가하고 `sudo systemctl restart monitoring-exporter`를 실행할 수 있습니다.
+
+계측은 URL 경로 템플릿(예: `/orders/{order_id}`), HTTP 메서드, 응답 코드, 요청 수, 총 지연 시간, 근사 P95를 모읍니다. 메트릭 조회 경로와 일반 health 경로는 집계에서 제외합니다. 조회 URL은 Bearer 토큰으로 보호되며, 앱은 메트릭을 Exporter가 읽을 때까지 메모리에 보관합니다. Exporter가 읽은 배치는 기존 Scraper가 `/api/v1/ingest`로 보내므로 별도 Scraper 설정이나 Backend 저장 코드는 필요하지 않습니다.
+
 ## 4. Scraper가 Exporter를 읽도록 설정
 
 다음 단계는 다시 **Monitoring 서버의 프로젝트 폴더**에서 진행합니다.

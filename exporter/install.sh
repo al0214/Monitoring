@@ -42,6 +42,8 @@ if [[ "$DOCKER_ANSWER" =~ ^[Yy]$ ]]; then
   fi
 fi
 
+read -r -p "FastAPI HTTP-metrics URL (optional, e.g. http://127.0.0.1:8000/internal/monitoring/http-metrics): " HTTP_METRICS_URL
+
 if [[ "$SOURCE_ROOT" != "$INSTALL_ROOT" ]]; then
   install -d -m 755 "$INSTALL_ROOT"
   cp -R "$SOURCE_ROOT/exporter" "$INSTALL_ROOT/"
@@ -64,8 +66,8 @@ python3 -m venv "$INSTALL_ROOT/.venv-exporter"
   -r "$INSTALL_ROOT/exporter/requirements.txt"
 
 umask 077
-printf 'EXPORTER_SCRAPE_TOKEN=%s\nEXPORTER_DOCKER_ENABLED=%s\n' \
-  "$SCRAPE_TOKEN" "$DOCKER_ENABLED" > "$ENV_FILE"
+printf 'EXPORTER_SCRAPE_TOKEN=%s\nEXPORTER_DOCKER_ENABLED=%s\nEXPORTER_HTTP_METRICS_URL=%s\n' \
+  "$SCRAPE_TOKEN" "$DOCKER_ENABLED" "$HTTP_METRICS_URL" > "$ENV_FILE"
 unset SCRAPE_TOKEN
 chmod 600 "$ENV_FILE"
 
@@ -85,3 +87,6 @@ echo "Exporter installed and started."
 echo "Check status: sudo systemctl status ${SERVICE_NAME}"
 echo "Health check: curl http://127.0.0.1:9100/health/live"
 echo "Scrape token is saved in ${ENV_FILE}; add the same token to the Scraper config."
+if [[ -n "$HTTP_METRICS_URL" ]]; then
+  echo "Exporter will also collect request metrics from ${HTTP_METRICS_URL}."
+fi

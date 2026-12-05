@@ -129,6 +129,8 @@ docker compose --profile collector up --build -d scraper
 
 1~2분 기다린 뒤 웹 화면을 새로고침합니다. CPU와 메모리 등 서버 정보가 표시됩니다.
 
+HTTP 요청 메트릭을 함께 보려면 대상 앱에 별도 계측이 필요합니다. FastAPI 앱을 사용하는 경우 [README.md의 FastAPI 계측 안내](README.md#fastapi-애플리케이션의-http-요청-메트릭도-수집하기)를 따라 앱 계측과 Exporter URL을 설정하세요.
+
 Scraper에 문제가 있는지 확인하려면 다음 명령을 실행합니다.
 
 ```bash

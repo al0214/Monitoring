@@ -31,6 +31,7 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5174}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       ACTION_SIGNING_SECRET: ${ACTION_SIGNING_SECRET:-}
+      HTTP_METRICS_SCRAPE_TOKEN: ${HTTP_METRICS_SCRAPE_TOKEN:-}
     ports:
       - "127.0.0.1:${API_PORT:-8001}:8000"
     volumes:

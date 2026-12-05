@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hmac
+import json
 import logging
 import os
 import platform
@@ -11,11 +12,64 @@ import time
 from collections import deque
 from datetime import datetime, timezone
 from typing import Any
+from urllib.error import URLError
+from urllib.request import Request, urlopen
 
 import psutil
 from fastapi import FastAPI, Header, HTTPException
 
 logger = logging.getLogger("monitoring.exporter")
+
+
+def _collect_http_metrics() -> list[dict[str, Any]]:
+    metrics_url = os.getenv("EXPORTER_HTTP_METRICS_URL", "").strip()
+    if not metrics_url:
+        return []
+    token = os.getenv("EXPORTER_HTTP_METRICS_TOKEN") or os.getenv("EXPORTER_SCRAPE_TOKEN", "")
+    if not token:
+        logger.warning("HTTP metrics URL is configured but its bearer token is missing")
+        return []
+    request = Request(
+        metrics_url,
+        headers={"Accept": "application/json", "Authorization": f"Bearer {token}"},
+    )
+    try:
+        with urlopen(request, timeout=2) as response:
+            raw = response.read(1_000_001)
+        if len(raw) > 1_000_000:
+            raise ValueError("HTTP metrics response exceeds 1 MB")
+        payload = json.loads(raw)
+        if not isinstance(payload, list):
+            raise ValueError("HTTP metrics response must be a JSON array")
+        result: list[dict[str, Any]] = []
+        for item in payload[:5_000]:
+            if not isinstance(item, dict):
+                continue
+            endpoint = str(item.get("endpoint", "/")).split("?", 1)[0].split("#", 1)[0][:512] or "/"
+            try:
+                status_code = int(item.get("status_code", 200))
+                request_count = int(item.get("request_count", 1))
+                latency_sum_ms = float(item.get("latency_sum_ms", 0))
+                latency_p95_ms = item.get("latency_p95_ms")
+                latency_p95_ms = float(latency_p95_ms) if latency_p95_ms is not None else None
+            except (TypeError, ValueError):
+                continue
+            if not 100 <= status_code <= 599 or not 1 <= request_count <= 2_147_483_647:
+                continue
+            if latency_sum_ms < 0 or (latency_p95_ms is not None and latency_p95_ms < 0):
+                continue
+            result.append({
+                "method": str(item.get("method", "GET"))[:12],
+                "endpoint": endpoint,
+                "status_code": status_code,
+                "request_count": request_count,
+                "latency_sum_ms": latency_sum_ms,
+                "latency_p95_ms": latency_p95_ms,
+            })
+        return result
+    except (OSError, URLError, TimeoutError, ValueError, json.JSONDecodeError) as error:
+        logger.warning("HTTP request metrics are unavailable: %s", type(error).__name__)
+        return []
 
 
 def _cpu_name() -> str:
@@ -133,7 +187,7 @@ class TelemetryCollector:
             "metrics": metrics,
             "containers": containers,
             "logs": getattr(self, "_collected_logs", []),
-            "http_metrics": [],
+            "http_metrics": _collect_http_metrics(),
         }
 
     def _collect_containers(self, now: float) -> list[dict[str, Any]]:

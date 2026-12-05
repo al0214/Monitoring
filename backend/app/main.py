@@ -19,6 +19,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.http_metrics import install_http_metrics
 from app.models import (
     AlertInstance,
     AlertRule,
@@ -54,6 +55,9 @@ SESSION_DAYS = 7
 DbSession = Annotated[Session, Depends(get_db)]
 
 app = FastAPI(title="MonitoringProject API", version="1.0.0")
+http_metrics_scrape_token = os.getenv("HTTP_METRICS_SCRAPE_TOKEN", "")
+if http_metrics_scrape_token:
+    install_http_metrics(app, http_metrics_scrape_token)
 origins = [item.strip() for item in os.getenv("CORS_ORIGINS", "http://localhost:5173").split(",") if item.strip()]
 if "*" in origins:
     raise RuntimeError("CORS_ORIGINS cannot contain '*' when credentialed sessions are enabled")
